@@ -130,6 +130,27 @@ describe("prune", () => {
     expect(await cache.get("fresh")).toBe("f");
     expect(await cache.get("forever")).toBe("f");
   });
+
+  it("runs on its own every pruneEvery writes", async () => {
+    const { cache, clock } = setup({ pruneEvery: 3 });
+    await cache.set("old1", 1, { ttl: 10 });
+    await cache.set("old2", 2, { ttl: 10 });
+    clock.t += 10;
+    await cache.set("fresh", 3); // third write: schedules a prune
+    await sleep(20);
+    expect(await cache.prune()).toBe(0);
+    expect(await cache.get("fresh")).toBe(3);
+  });
+
+  it("does not run on its own when pruneEvery is 0", async () => {
+    const { cache, clock } = setup({ pruneEvery: 0 });
+    await cache.set("old1", 1, { ttl: 10 });
+    await cache.set("old2", 2, { ttl: 10 });
+    clock.t += 10;
+    await cache.set("fresh", 3);
+    await sleep(20);
+    expect(await cache.prune()).toBe(2);
+  });
 });
 
 describe("getOrSet", () => {

@@ -11,6 +11,8 @@ export interface CacheOptions {
   indexedDB?: IDBFactory;
   /** Cross-tab lock for `getOrSet`; `null` disables it. Default: `navigator.locks` when present. */
   locks?: LockManager | null;
+  /** Schedules an idle `prune()` every N writes; `0` disables it. Default: `50`. */
+  pruneEvery?: number;
 }
 
 export interface SetOptions {
@@ -53,6 +55,12 @@ const committed = (tx: IDBTransaction) =>
     tx.onerror = tx.onabort = () => reject(tx.error ?? new DOMException("Aborted", "AbortError"));
   });
 
+/** Runs `task` when the browser is idle, or soon where `requestIdleCallback` is missing (Safari). */
+const whenIdle = (task: () => void) =>
+  typeof requestIdleCallback === "function"
+    ? requestIdleCallback(task, { timeout: 5_000 })
+    : setTimeout(task, 0);
+
 export function createCache(options: CacheOptions = {}): Cache {
   const {
     name = "cache",
@@ -61,9 +69,24 @@ export function createCache(options: CacheOptions = {}): Cache {
     now = Date.now,
     indexedDB: factory = globalThis.indexedDB,
     locks = globalThis.navigator?.locks ?? null,
+    pruneEvery = 50,
   } = options;
   const pending = new Map<string, Promise<unknown>>();
   let connection: Promise<IDBDatabase> | undefined;
+  let writes = 0;
+  let pruneScheduled = false;
+
+  const schedulePrune = () => {
+    if (pruneEvery <= 0 || ++writes % pruneEvery !== 0 || pruneScheduled) return;
+    pruneScheduled = true;
+    whenIdle(() => {
+      prune()
+        .catch(() => {})
+        .finally(() => {
+          pruneScheduled = false;
+        });
+    });
+  };
 
   const db = () => {
     if (connection) return connection;
@@ -121,6 +144,7 @@ export function createCache(options: CacheOptions = {}): Cache {
     const entry: Entry = { ns, key, value, expiresAt: ttl === undefined ? Infinity : now() + ttl };
     s.put(entry);
     await committed(tx);
+    schedulePrune();
   };
 
   const remove = async (keyOrRange: IDBValidKey | IDBKeyRange) => {

@@ -44,6 +44,7 @@ await cache.clear(); // vide l'espace de noms "users" seulement
 | `now`        | `Date.now`             | horloge, utile aux tests                                                   |
 | `indexedDB`  | `globalThis.indexedDB` | fabrique IndexedDB                                                         |
 | `locks`      | `navigator.locks`      | verrou entre onglets pour `getOrSet` ; `null` le désactive                 |
+| `pruneEvery` | `50`                   | lance une purge à l'inactivité toutes les N écritures ; `0` la désactive   |
 
 | Méthode                            | Effet                                                                                             |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -62,9 +63,12 @@ await cache.clear(); // vide l'espace de noms "users" seulement
   Si l'entrée est périmée, une transaction `readwrite` la relit et ne la supprime que si elle est
   toujours périmée : un `set` concurrent n'est jamais effacé.
 - **Purge.** Une entrée jamais relue reste en base jusqu'à la purge. `prune()` tourne une fois à
-  l'ouverture de la base ; vous pouvez aussi l'appeler vous-même, par exemple dans un
-  `requestIdleCallback`. Elle parcourt l'index `expiresAt` et s'arrête à `limit` entrées, pour ne
-  jamais tenir la base longtemps.
+  l'ouverture de la base, puis toutes les `pruneEvery` écritures, quand le navigateur est inactif
+  (`requestIdleCallback`, au plus 5 s d'attente ; `setTimeout` là où il manque, comme sur Safari).
+  Une seule purge est en attente à la fois. Elle parcourt l'index `expiresAt` et s'arrête à `limit`
+  entrées, pour ne jamais tenir la base longtemps : 100 suppressions possibles pour 50 écritures,
+  la purge suit donc le rythme des écritures. Il n'y a pas de minuterie : une page qui n'écrit
+  pas ne fait pas grossir la base. Vous pouvez aussi appeler `prune()` vous-même.
 - **`getOrSet`.** Les appels simultanés dans un même onglet partagent une seule promesse. Entre
   onglets, un verrou Web Locks par clé sérialise le calcul : l'onglet qui obtient le verrou en
   second relit le cache avant de calculer. Sans Web Locks, seule la déduplication dans l'onglet
