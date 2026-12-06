@@ -72,13 +72,20 @@ await cache.clear(); // vide l'espace de noms "users" seulement
 - **`getOrSet`.** Les appels simultanés dans un même onglet partagent une seule promesse. Entre
   onglets, un verrou Web Locks par clé sérialise le calcul : l'onglet qui obtient le verrou en
   second relit le cache avant de calculer. Sans Web Locks, seule la déduplication dans l'onglet
-  s'applique.
+  s'applique. Un échec du stockage (quota dépassé, IndexedDB indisponible, valeur non clonable)
+  compte comme un défaut de cache : `getOrSet` renvoie quand même la valeur calculée, sans la
+  stocker. Si `compute` renvoie `undefined`, la valeur est renvoyée telle quelle et n'est pas
+  mise en cache. Seuls `get`, `set`, `delete`, `clear` et `prune` rejettent leur promesse en cas
+  d'échec du stockage.
 
 ## Limites
 
 - `undefined` ne peut pas être stocké : `get` s'en sert pour signaler une absence. `null` est accepté.
 - Les valeurs doivent être clonables : pas de fonctions, et une instance de classe perd son prototype.
-- Si IndexedDB n'est pas disponible, les opérations rejettent leur promesse.
+- Si IndexedDB n'est pas disponible, les opérations rejettent leur promesse, sauf `getOrSet`, qui
+  appelle alors `compute` à chaque fois.
+- Un `compute` qui ne se termine jamais garde le verrou de sa clé : les autres onglets attendent
+  indéfiniment sur cette clé.
 
 ## Développement
 

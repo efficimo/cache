@@ -142,6 +142,22 @@ describe("prune", () => {
     expect(await cache.get("fresh")).toBe(3);
   });
 
+  it("does not reopen the database when close() came before the scheduled prune", async () => {
+    const base = new IDBFactory();
+    let opens = 0;
+    const counting = {
+      open: (name: string, version?: number) => {
+        opens++;
+        return base.open(name, version);
+      },
+    } as IDBFactory;
+    const { cache } = setup({ indexedDB: counting, pruneEvery: 1 });
+    await cache.set("k", 1); // schedules a prune for the next idle time
+    cache.close();
+    await sleep(20);
+    expect(opens).toBe(1);
+  });
+
   it("does not run on its own when pruneEvery is 0", async () => {
     const { cache, clock } = setup({ pruneEvery: 0 });
     await cache.set("old1", 1, { ttl: 10 });
@@ -207,5 +223,44 @@ describe("getOrSet", () => {
     );
     expect(await cache.get("k")).toBeUndefined();
     expect(await cache.getOrSet("k", () => "ok")).toBe("ok");
+  });
+
+  it("still returns the computed value when IndexedDB is unavailable", async () => {
+    const broken = {
+      open: () => {
+        throw new DOMException("IndexedDB disabled", "InvalidStateError");
+      },
+    } as unknown as IDBFactory;
+    const { cache } = setup({ indexedDB: broken });
+    let calls = 0;
+    expect(await cache.getOrSet("k", () => ++calls)).toBe(1);
+    expect(await cache.getOrSet("k", () => ++calls)).toBe(2); // nothing could be cached
+    await expect(cache.get("k")).rejects.toThrow("IndexedDB disabled");
+  });
+
+  it("still returns the computed value when it cannot be stored", async () => {
+    const { cache } = setup();
+    const uncloneable = () => "a function";
+    expect(await cache.getOrSet("k", () => uncloneable)).toBe(uncloneable);
+    expect(await cache.get("k")).toBeUndefined();
+  });
+
+  it("returns undefined from compute without caching it", async () => {
+    const { cache } = setup();
+    let calls = 0;
+    const compute = () => {
+      calls++;
+      return undefined;
+    };
+    expect(await cache.getOrSet("k", compute)).toBeUndefined();
+    expect(await cache.getOrSet("k", compute)).toBeUndefined();
+    expect(calls).toBe(2);
+  });
+
+  it("rejects an invalid ttl before computing", async () => {
+    const { cache } = setup();
+    let calls = 0;
+    await expect(cache.getOrSet("k", () => ++calls, { ttl: -1 })).rejects.toThrow(RangeError);
+    expect(calls).toBe(0);
   });
 });

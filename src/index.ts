@@ -80,6 +80,11 @@ export function createCache(options: CacheOptions = {}): Cache {
     if (pruneEvery <= 0 || ++writes % pruneEvery !== 0 || pruneScheduled) return;
     pruneScheduled = true;
     whenIdle(() => {
+      // Closed meanwhile: do not reopen a connection nobody will close.
+      if (!connection) {
+        pruneScheduled = false;
+        return;
+      }
       prune()
         .catch(() => {})
         .finally(() => {
@@ -137,9 +142,13 @@ export function createCache(options: CacheOptions = {}): Cache {
     return fresh;
   };
 
+  const checkTtl = (ttl: number | undefined) => {
+    if (ttl !== undefined && !(ttl > 0)) throw new RangeError(`Invalid ttl: ${ttl}`);
+  };
+
   const set = async <T>(key: string, value: T, { ttl = defaultTtl }: SetOptions = {}) => {
     if (value === undefined) throw new TypeError("Cannot cache undefined");
-    if (ttl !== undefined && !(ttl > 0)) throw new RangeError(`Invalid ttl: ${ttl}`);
+    checkTtl(ttl);
     const { tx, store: s } = await store("readwrite");
     const entry: Entry = { ns, key, value, expiresAt: ttl === undefined ? Infinity : now() + ttl };
     s.put(entry);
@@ -168,21 +177,26 @@ export function createCache(options: CacheOptions = {}): Cache {
     return count;
   };
 
-  const getOrSet = <T>(key: string, compute: () => T | Promise<T>, opts?: SetOptions) => {
+  // A storage failure (quota, no IndexedDB, uncloneable value) must not cost the caller a value
+  // `compute` produced: read and write errors only mean a cache miss.
+  const tryGet = <T>(key: string) => get<T>(key).catch(() => undefined);
+
+  const getOrSet = <T>(key: string, compute: () => T | Promise<T>, opts: SetOptions = {}) => {
     let job = pending.get(key) as Promise<T> | undefined;
     if (job) return job;
     const fill = async () => {
       const value = await compute();
-      await set(key, value, opts);
+      if (value !== undefined) await set(key, value, opts).catch(() => {});
       return value;
     };
     job = (async () => {
-      const hit = await get<T>(key);
+      checkTtl(opts.ttl);
+      const hit = await tryGet<T>(key);
       if (hit !== undefined) return hit;
       if (!locks) return fill();
       // Another tab may have filled it while we waited for the lock.
       return locks.request(`@efficimo/cache:${name}:${ns}:${key}`, async () => {
-        const again = await get<T>(key);
+        const again = await tryGet<T>(key);
         return again !== undefined ? again : fill();
       });
     })().finally(() => pending.delete(key));
