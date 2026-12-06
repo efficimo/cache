@@ -1,0 +1,69 @@
+{
+  "name": "@efficimo/cache",
+  "version": "0.0.0",
+  "description": "Persistent browser cache on IndexedDB — per-entry TTL, atomic ops, cross-tab getOrSet, zero deps",
+  "author": "efficimo",
+  "license": "MIT",
+  "keywords": [
+    "cache",
+    "indexeddb",
+    "ttl",
+    "browser",
+    "web-locks",
+    "typescript"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/efficimo/cache.git"
+  },
+  "bugs": {
+    "url": "https://github.com/efficimo/cache/issues"
+  },
+  "homepage": "https://github.com/efficimo/cache#readme",
+  "engines": {
+    "node": ">=18"
+  },
+  "type": "commonjs",
+  "sideEffects": false,
+  "main": "./dist/cjs/index.js",
+  "module": "./dist/esm/index.js",
+  "types": "./dist/esm/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/__tests__"
+  ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.esm.json && tsc -p tsconfig.cjs.json && node scripts/postbuild.mjs",
+    "typecheck": "tsc --noEmit",
+    "typecheck:pkg": "tsc -p tsconfig.esm.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "biome ci .",
+    "format": "biome check --write .",
+    "prepublishOnly": "npm run build && npm run typecheck"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@types/node": "^26.6.11",
+    "fake-indexeddb": "^6.2.9",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
